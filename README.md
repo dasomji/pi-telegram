@@ -53,6 +53,23 @@ PI_TELEGRAM_CHAT_ID=123456789
 
 The extension automatically reads the global config from `~/.pi/agent/pi-telegram/.env`, so all Pi sessions can use the same Telegram setup. A project-local `.env` in Pi's current working directory can override the global config for that project. Real environment variables override both, and the unprefixed names `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are supported. The API base is the exception: see [Configuration](#configuration).
 
+## Upgrading to 0.1.9
+
+Version 0.1.9 closes a security hole: the bot token is part of every Telegram request URL, so whoever runs the server behind the API base (`PI_TELEGRAM_API_BASE`) receives it. Up to 0.1.8, a project `.env` could set that API base, so opening a prepared repository in Pi could send your token to someone else's server. Each user's own token was at risk; the package itself never contained one.
+
+**Most users need to do nothing.** If you never set `PI_TELEGRAM_API_BASE` or `TELEGRAM_API_BASE`, your token and chat id keep working and you do not need to run setup again.
+
+If Telegram stops working after the update, find your error message below:
+
+| Error message starts with | Why | What to do |
+| --- | --- | --- |
+| `Refusing to use PI_TELEGRAM_API_BASE/TELEGRAM_API_BASE from the project .env` | The `.env` of the project you opened sets an API base. That file comes with the repository, so it is no longer trusted with your token. | Delete the `PI_TELEGRAM_API_BASE` / `TELEGRAM_API_BASE` line from that project's `.env`; the default `https://api.telegram.org` is then used. If you really run your own Bot API server, set it once globally instead: `pi-telegram setup --api-base <url>`, or add the line to `~/.pi/agent/pi-telegram/.env`, or export it as an environment variable. If you did not put that line there yourself, treat the repository as suspicious. |
+| `Telegram API base must use HTTPS` | Your API base uses plain `http://` on a host other than localhost, which would send the token unencrypted. | Change it to `https://…`. Plain `http://` is only accepted for `localhost`, `127.x.x.x` and `[::1]` (a local Bot API server). |
+| `Telegram API … answered with a redirect` | The server behind your API base redirected the request. Following it would hand the token to the redirect target. | Set the API base to the final address directly. |
+| `No Telegram chat sent /start <code>` (during `/setup-telegram-token`) | Setup now saves only the chat that sends the one-time code it shows, so a stranger messaging your bot cannot become the recipient. A plain `hello` is no longer enough. | Run `/setup-telegram-token` again and send exactly `/start <code>` to your bot, or tap the `t.me` link it shows. |
+
+A project `.env` can still set `PI_TELEGRAM_BOT_TOKEN` and `PI_TELEGRAM_CHAT_ID`; only the API base moved to global-only.
+
 ## Usage
 
 Ask Pi naturally:

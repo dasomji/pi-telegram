@@ -113,7 +113,7 @@ function apiBaseUrlProblem(apiBase) {
   }
   if (url.protocol === "https:") return undefined;
   if (url.protocol === "http:" && isLoopbackHost(url.hostname)) return undefined;
-  return "Telegram API base must use HTTPS (plain HTTP is only allowed for a local Bot API server on localhost).";
+  return "Telegram API base must use HTTPS (plain HTTP is only allowed for a local Bot API server on localhost). See https://github.com/dasomji/pi-telegram#upgrading-to-019";
 }
 
 // The bot token travels in the request path, so the API base decides who receives it.
@@ -122,7 +122,7 @@ function trustedApiBase(config) {
   if (config.apiBaseSource === "project") {
     throw new Error(
       "Refusing to use PI_TELEGRAM_API_BASE/TELEGRAM_API_BASE from the project .env: it would receive your bot token. " +
-        `Set a custom API base only in the global config (${globalDotEnvPath()}) or as an environment variable.`,
+        `Remove it from the project .env; set a custom API base only in the global config (${globalDotEnvPath()}) or as an environment variable. See https://github.com/dasomji/pi-telegram#upgrading-to-019`,
     );
   }
   const problem = apiBaseUrlProblem(config.apiBase);
@@ -371,7 +371,7 @@ async function callTelegramApi(config, method, body) {
   });
 
   if (response.status >= 300 && response.status < 400) {
-    throw new Error(`Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base.`);
+    throw new Error(`Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base. See https://github.com/dasomji/pi-telegram#upgrading-to-019`);
   }
 
   // A server may echo the request path, which contains the token, in its error text.
