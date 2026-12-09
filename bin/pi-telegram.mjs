@@ -61,28 +61,73 @@ function withoutBlankValues(values) {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => String(value).trim().length > 0));
 }
 
-function loadConfigDotEnv(cwd = process.cwd()) {
+function loadConfigLayers(cwd = process.cwd()) {
   return {
-    ...withoutBlankValues(loadDotEnvFile(globalDotEnvPath())),
-    ...withoutBlankValues(loadDotEnvFile(projectDotEnvPath(cwd))),
+    project: withoutBlankValues(loadDotEnvFile(projectDotEnvPath(cwd))),
+    global: withoutBlankValues(loadDotEnvFile(globalDotEnvPath())),
   };
 }
 
-function firstConfigValue(dotEnv, ...names) {
+// Precedence per name: environment, then project .env, then global .env; earlier names win over later ones.
+// The source is kept because only "project" is attacker-controllable (any cloned repository).
+function firstConfigEntry(layers, ...names) {
   for (const name of names) {
-    const value = (process.env[name] ?? dotEnv[name])?.trim();
-    if (value) return value;
+    const candidates = [
+      ["env", process.env[name]],
+      ["project", layers.project[name]],
+      ["global", layers.global[name]],
+    ];
+    for (const [source, raw] of candidates) {
+      const value = raw?.trim();
+      if (value) return { value, source };
+    }
   }
   return undefined;
 }
 
 function resolveConfig(cwd = process.cwd()) {
-  const dotEnv = loadConfigDotEnv(cwd);
+  const layers = loadConfigLayers(cwd);
+  const apiBase = firstConfigEntry(layers, "PI_TELEGRAM_API_BASE", "TELEGRAM_API_BASE");
   return {
-    botToken: firstConfigValue(dotEnv, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN") ?? "",
-    chatId: firstConfigValue(dotEnv, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID"),
-    apiBase: (firstConfigValue(dotEnv, "PI_TELEGRAM_API_BASE", "TELEGRAM_API_BASE") ?? DEFAULT_TELEGRAM_API_BASE).replace(/\/+$/, ""),
+    botToken: firstConfigEntry(layers, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN")?.value ?? "",
+    chatId: firstConfigEntry(layers, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID")?.value,
+    apiBase: (apiBase?.value ?? DEFAULT_TELEGRAM_API_BASE).replace(/\/+$/, ""),
+    apiBaseSource: apiBase?.source ?? "default",
   };
+}
+
+function isLoopbackHost(hostname) {
+  return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
+// HTTPS, or plain HTTP only for a local Bot API server on a loopback address.
+function apiBaseUrlProblem(apiBase) {
+  let url;
+  try {
+    url = new URL(apiBase);
+  } catch {
+    return "Telegram API base is not a valid URL.";
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    return "Telegram API base must not contain credentials, a query or a fragment.";
+  }
+  if (url.protocol === "https:") return undefined;
+  if (url.protocol === "http:" && isLoopbackHost(url.hostname)) return undefined;
+  return "Telegram API base must use HTTPS (plain HTTP is only allowed for a local Bot API server on localhost).";
+}
+
+// The bot token travels in the request path, so the API base decides who receives it.
+// A custom API base may only come from the global config or the environment, never the project .env.
+function trustedApiBase(config) {
+  if (config.apiBaseSource === "project") {
+    throw new Error(
+      "Refusing to use PI_TELEGRAM_API_BASE/TELEGRAM_API_BASE from the project .env: it would receive your bot token. " +
+        `Set a custom API base only in the global config (${globalDotEnvPath()}) or as an environment variable.`,
+    );
+  }
+  const problem = apiBaseUrlProblem(config.apiBase);
+  if (problem) throw new Error(problem);
+  return config.apiBase;
 }
 
 function formatDotEnvValue(value) {
@@ -313,7 +358,7 @@ function buildMultipartBody(fields, media) {
 
 async function callTelegramApi(config, method, body) {
   const headers = typeof body === "string" ? { "content-type": "application/json" } : undefined;
-  const response = await fetch(`${config.apiBase}/bot${config.botToken}/${method}`, {
+  const response = await fetch(`${trustedApiBase(config)}/bot${config.botToken}/${method}`, {
     method: "POST",
     headers,
     body,
@@ -432,6 +477,7 @@ async function commandSendMessage(options) {
 
   const config = resolveConfig();
   const { chatId, parseMode } = validateTextParams(params, config);
+  trustedApiBase(config);
   const chunks = splitTelegramMessage(params.message, TELEGRAM_SAFE_CHUNK_LIMIT);
 
   if (options.dry_run) {
@@ -488,6 +534,7 @@ async function commandSendMedia(command, options) {
 
   const config = resolveConfig();
   validateChatAndParseMode(params, config);
+  trustedApiBase(config);
   const localPath = resolveLocalSource(normalizeSource(params.source), process.cwd());
   if (localPath) {
     const stats = statSync(localPath);
@@ -532,7 +579,11 @@ async function commandSetup(options) {
 
   if (botToken) updates.PI_TELEGRAM_BOT_TOKEN = botToken;
   if (chatId) updates.PI_TELEGRAM_CHAT_ID = chatId;
-  if (apiBase) updates.PI_TELEGRAM_API_BASE = apiBase;
+  if (apiBase) {
+    const problem = apiBaseUrlProblem(apiBase);
+    if (problem) throw new Error(problem);
+    updates.PI_TELEGRAM_API_BASE = apiBase;
+  }
 
   if (Object.keys(updates).length === 0) {
     throw new Error("setup requires at least one of --bot-token-file, --bot-token-stdin, --chat-id, or --api-base. --bot-token is supported but not recommended.");
@@ -575,6 +626,8 @@ Config lookup order:
   1. Environment variables: PI_TELEGRAM_BOT_TOKEN / PI_TELEGRAM_CHAT_ID / PI_TELEGRAM_API_BASE
   2. Project .env in the current working directory
   3. Global config: ~/.pi/agent/pi-telegram/.env
+  A custom PI_TELEGRAM_API_BASE receives the bot token, so it is only accepted from the
+  environment or the global config, and must use HTTPS (plain HTTP only on localhost).
 
 Common options:
   --chat-id <id>                  Override configured chat id for this send
