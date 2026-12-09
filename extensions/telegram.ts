@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -15,10 +16,14 @@ const TELEGRAM_DOCUMENT_MAX_BYTES = 50 * 1024 * 1024;
 const MAX_REQUEST_TEXT_LENGTH = 20_000;
 const ALLOWED_PARSE_MODES = new Set(["MarkdownV2", "HTML", "Markdown"]);
 
+/** Where a configuration value came from. Only "project" is attacker-controllable (any cloned repository). */
+type ConfigSource = "env" | "project" | "global" | "default";
+
 type TelegramConfig = {
   botToken: string;
   chatId?: string;
   apiBase: string;
+  apiBaseSource: ConfigSource;
 };
 
 type TelegramSendParams = {
@@ -68,13 +73,12 @@ type TelegramUser = {
   username?: string;
 };
 
+type TelegramIncomingMessage = { text?: string; chat?: TelegramChat };
+
 type TelegramUpdate = {
   update_id: number;
-  message?: { chat?: TelegramChat };
-  edited_message?: { chat?: TelegramChat };
-  channel_post?: { chat?: TelegramChat };
-  edited_channel_post?: { chat?: TelegramChat };
-  my_chat_member?: { chat?: TelegramChat };
+  message?: TelegramIncomingMessage;
+  channel_post?: TelegramIncomingMessage;
 };
 
 type TelegramApiResponse<TResult = TelegramMessageResult> = {
@@ -136,10 +140,15 @@ function withoutBlankValues(values: Record<string, string>): Record<string, stri
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim().length > 0));
 }
 
-function loadConfigDotEnv(cwd?: string): Record<string, string> {
+type ConfigLayers = {
+  project: Record<string, string>;
+  global: Record<string, string>;
+};
+
+function loadConfigLayers(cwd?: string): ConfigLayers {
   return {
-    ...withoutBlankValues(loadDotEnvFile(globalDotEnvPath())),
-    ...withoutBlankValues(loadProjectDotEnv(cwd)),
+    project: withoutBlankValues(loadProjectDotEnv(cwd)),
+    global: withoutBlankValues(loadDotEnvFile(globalDotEnvPath())),
   };
 }
 
@@ -175,22 +184,72 @@ function writeDotEnvValues(path: string, updates: Record<string, string>): void 
   writeFileSync(path, `${next.join("\n").replace(/\n*$/, "")}\n`, { mode: 0o600 });
 }
 
-function firstConfigValue(dotEnv: Record<string, string>, ...names: string[]): string | undefined {
+/** Precedence per name: environment, then project .env, then global .env; earlier names win over later ones. */
+function firstConfigEntry(layers: ConfigLayers, ...names: string[]): { value: string; source: ConfigSource } | undefined {
   for (const name of names) {
-    const value = (process.env[name] ?? dotEnv[name])?.trim();
-    if (value) return value;
+    const candidates: Array<[ConfigSource, string | undefined]> = [
+      ["env", process.env[name]],
+      ["project", layers.project[name]],
+      ["global", layers.global[name]],
+    ];
+    for (const [source, raw] of candidates) {
+      const value = raw?.trim();
+      if (value) return { value, source };
+    }
   }
   return undefined;
 }
 
 function resolveConfig(cwd?: string): TelegramConfig {
-  const dotEnv = loadConfigDotEnv(cwd);
+  const layers = loadConfigLayers(cwd);
+  const apiBase = firstConfigEntry(layers, "PI_TELEGRAM_API_BASE", "TELEGRAM_API_BASE");
 
   return {
-    botToken: firstConfigValue(dotEnv, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN") ?? "",
-    chatId: firstConfigValue(dotEnv, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID"),
-    apiBase: (firstConfigValue(dotEnv, "PI_TELEGRAM_API_BASE", "TELEGRAM_API_BASE") ?? DEFAULT_TELEGRAM_API_BASE).replace(/\/+$/, ""),
+    botToken: firstConfigEntry(layers, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN")?.value ?? "",
+    chatId: firstConfigEntry(layers, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID")?.value,
+    apiBase: (apiBase?.value ?? DEFAULT_TELEGRAM_API_BASE).replace(/\/+$/, ""),
+    apiBaseSource: apiBase?.source ?? "default",
   };
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
+/**
+ * Checks that an API base may receive the bot token: HTTPS, or plain HTTP only
+ * for a local Bot API server on a loopback address. Returns an error message or undefined.
+ */
+function apiBaseUrlProblem(apiBase: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(apiBase);
+  } catch {
+    return "Telegram API base is not a valid URL.";
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    return "Telegram API base must not contain credentials, a query or a fragment.";
+  }
+  if (url.protocol === "https:") return undefined;
+  if (url.protocol === "http:" && isLoopbackHost(url.hostname)) return undefined;
+  return "Telegram API base must use HTTPS (plain HTTP is only allowed for a local Bot API server on localhost). See https://github.com/dasomji/pi-telegram#upgrading-to-019";
+}
+
+/**
+ * The bot token travels in the request path, so the API base decides who receives it.
+ * A project .env belongs to whatever repository Pi was started in and must not redirect
+ * the user's credentials; a custom API base may only come from the global config or the environment.
+ */
+function trustedApiBase(config: TelegramConfig): string {
+  if (config.apiBaseSource === "project") {
+    throw new Error(
+      `Refusing to use PI_TELEGRAM_API_BASE/TELEGRAM_API_BASE from the project .env: it would receive your bot token. ` +
+        `Remove it from the project .env; set a custom API base only in the global config (${globalDotEnvPath()}) or as an environment variable. See https://github.com/dasomji/pi-telegram#upgrading-to-019`,
+    );
+  }
+  const problem = apiBaseUrlProblem(config.apiBase);
+  if (problem) throw new Error(problem);
+  return config.apiBase;
 }
 
 export function splitTelegramMessage(text: string, limit = TELEGRAM_MESSAGE_LIMIT): string[] {
@@ -330,6 +389,10 @@ function buildMultipartBody(
   return form;
 }
 
+function redactToken(text: string, token: string): string {
+  return token ? text.split(token).join("<bot-token>") : text;
+}
+
 async function callTelegramApi<TResult = TelegramMessageResult>(
   config: TelegramConfig,
   method: string,
@@ -337,14 +400,21 @@ async function callTelegramApi<TResult = TelegramMessageResult>(
   signal?: AbortSignal,
 ): Promise<TelegramApiResponse<TResult>> {
   const headers = typeof body === "string" ? { "content-type": "application/json" } : undefined;
-  const response = await fetch(`${config.apiBase}/bot${config.botToken}/${method}`, {
+  const response = await fetch(`${trustedApiBase(config)}/bot${config.botToken}/${method}`, {
     method: "POST",
     headers,
     body,
     signal,
+    // A redirect would carry the token in its path to wherever the server points.
+    redirect: "manual",
   });
 
-  const responseBody = await response.text();
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error(`Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base. See https://github.com/dasomji/pi-telegram#upgrading-to-019`);
+  }
+
+  // A server may echo the request path, which contains the token, in its error text.
+  const responseBody = redactToken(await response.text(), config.botToken);
   let payload: TelegramApiResponse<TResult>;
   try {
     payload = JSON.parse(responseBody) as TelegramApiResponse<TResult>;
@@ -353,7 +423,7 @@ async function callTelegramApi<TResult = TelegramMessageResult>(
   }
 
   if (!response.ok || !payload.ok) {
-    const reason = payload.description || `HTTP ${response.status}`;
+    const reason = redactToken(payload.description ?? "", config.botToken) || `HTTP ${response.status}`;
     throw new Error(`Telegram API ${method} failed${payload.error_code ? ` (${payload.error_code})` : ""}: ${reason}`);
   }
 
@@ -393,26 +463,41 @@ async function getTelegramUpdates(config: TelegramConfig): Promise<TelegramUpdat
   return payload.result ?? [];
 }
 
-function chatFromUpdate(update: TelegramUpdate): TelegramChat | undefined {
-  return (
-    update.message?.chat ??
-    update.edited_message?.chat ??
-    update.channel_post?.chat ??
-    update.edited_channel_post?.chat ??
-    update.my_chat_member?.chat
-  );
+/** A one-time code for chat discovery; hex keeps it valid as a t.me ?start= deep-link payload. */
+function newSetupCode(): string {
+  return randomBytes(6).toString("hex");
 }
 
-function latestChatFromUpdates(updates: TelegramUpdate[]): TelegramChat | undefined {
+function isSetupCodeMessage(text: string | undefined, code: string): boolean {
+  const trimmed = text?.trim();
+  if (!trimmed) return false;
+  if (trimmed === code) return true;
+  const match = trimmed.match(/^\/start(?:@[A-Za-z0-9_]+)?\s+(\S+)$/);
+  return match?.[1] === code;
+}
+
+/**
+ * Anyone who knows the bot's username can message it, so the newest chat is not
+ * necessarily the person running setup. Only a chat that sent this setup's
+ * one-time code proves it belongs to them.
+ */
+function chatWithSetupCode(updates: TelegramUpdate[], code: string): TelegramChat | undefined {
   for (const update of [...updates].sort((a, b) => b.update_id - a.update_id)) {
-    const chat = chatFromUpdate(update);
-    if (chat?.id !== undefined) return chat;
+    for (const incoming of [update.message, update.channel_post]) {
+      if (incoming?.chat?.id !== undefined && isSetupCodeMessage(incoming.text, code)) return incoming.chat;
+    }
   }
   return undefined;
 }
 
 function displayBotTarget(bot: TelegramUser): string {
   return bot.username ? `@${bot.username}` : bot.first_name;
+}
+
+function displayChat(chat: TelegramChat): string {
+  if (chat.username) return `@${chat.username}`;
+  const name = chat.title ?? [chat.first_name, chat.last_name].filter(Boolean).join(" ");
+  return name || String(chat.id);
 }
 
 async function sendTelegramMedia(
@@ -724,9 +809,11 @@ export default function piTelegramExtension(pi: ExtensionAPI) {
       );
       ctx.ui.notify(`Saved Telegram bot token for ${botTarget} to ${configPath}.`, "info");
 
+      const setupCode = newSetupCode();
+      const deepLink = bot.username ? ` (or open https://t.me/${bot.username}?start=${setupCode})` : "";
       const confirmation = await ctx.ui.input(
-        `Send any message (for example "hello world") to ${botTarget}, then press Enter here:`,
-        "press Enter after messaging the bot",
+        `Send /start ${setupCode} to ${botTarget}${deepLink}, then press Enter here:`,
+        "press Enter after sending the code to the bot",
       );
       if (confirmation === undefined) {
         ctx.ui.notify("Telegram token saved; chat id discovery skipped.", "warning");
@@ -734,9 +821,12 @@ export default function piTelegramExtension(pi: ExtensionAPI) {
       }
 
       const updates = await getTelegramUpdates(configWithToken);
-      const chat = latestChatFromUpdates(updates);
+      const chat = chatWithSetupCode(updates, setupCode);
       if (!chat) {
-        ctx.ui.notify(`No Telegram chat id found yet. Send a message to ${botTarget}, then run /setup-telegram-token again.`, "error");
+        ctx.ui.notify(
+          `No Telegram chat sent /start ${setupCode} to ${botTarget}; no chat id saved. Run /setup-telegram-token again.`,
+          "error",
+        );
         return;
       }
 
@@ -745,7 +835,7 @@ export default function piTelegramExtension(pi: ExtensionAPI) {
       writeDotEnvValues(configPath, { PI_TELEGRAM_BOT_TOKEN: botToken, PI_TELEGRAM_CHAT_ID: chatId });
 
       await sendTelegramChunk(finalConfig, "Pi Telegram setup complete. One-way notifications are working.", { chatId });
-      ctx.ui.notify(`Saved Telegram chat id ${chatId} to ${configPath} and sent a setup confirmation.`, "info");
+      ctx.ui.notify(`Saved Telegram chat ${displayChat(chat)} (id ${chatId}) to ${configPath} and sent a setup confirmation.`, "info");
     },
   });
 }
