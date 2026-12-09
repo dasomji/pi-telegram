@@ -356,15 +356,26 @@ function buildMultipartBody(fields, media) {
   return form;
 }
 
+function redactToken(text, token) {
+  return token ? text.split(token).join("<bot-token>") : text;
+}
+
 async function callTelegramApi(config, method, body) {
   const headers = typeof body === "string" ? { "content-type": "application/json" } : undefined;
   const response = await fetch(`${trustedApiBase(config)}/bot${config.botToken}/${method}`, {
     method: "POST",
     headers,
     body,
+    // A redirect would carry the token in its path to wherever the server points.
+    redirect: "manual",
   });
 
-  const responseBody = await response.text();
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error(`Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base.`);
+  }
+
+  // A server may echo the request path, which contains the token, in its error text.
+  const responseBody = redactToken(await response.text(), config.botToken);
   let payload;
   try {
     payload = JSON.parse(responseBody);
@@ -373,7 +384,7 @@ async function callTelegramApi(config, method, body) {
   }
 
   if (!response.ok || !payload.ok) {
-    const reason = payload.description || `HTTP ${response.status}`;
+    const reason = redactToken(payload.description ?? "", config.botToken) || `HTTP ${response.status}`;
     throw new Error(`Telegram API ${method} failed${payload.error_code ? ` (${payload.error_code})` : ""}: ${reason}`);
   }
 

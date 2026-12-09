@@ -161,7 +161,7 @@ Local audio files are uploaded with `multipart/form-data`. Telegram documents `s
 | `PI_TELEGRAM_API_BASE` / `TELEGRAM_API_BASE` | no | Defaults to `https://api.telegram.org`. Only accepted from the environment or the global config, never from a project `.env`. Must use HTTPS; plain HTTP only on localhost (for a local Bot API server). |
 | `PI_TELEGRAM_CONFIG_DIR` | no | Directory for the global Telegram `.env`. Defaults to `~/.pi/agent/pi-telegram`. |
 
-Configuration precedence is: real environment variables, then project-local `.env`, then global `~/.pi/agent/pi-telegram/.env`.
+Configuration precedence is: real environment variables, then project-local `.env`, then global `~/.pi/agent/pi-telegram/.env`. The `PI_TELEGRAM_*` name is looked up in all three places before the unprefixed `TELEGRAM_*` name, so for example a project `PI_TELEGRAM_API_BASE` wins over an environment `TELEGRAM_API_BASE` (`firstConfigEntry` in `extensions/telegram.ts` and `bin/pi-telegram.mjs`).
 
 The bot token is part of every Bot API request URL, so whoever serves the API base receives it. A repository you open in Pi could otherwise point `PI_TELEGRAM_API_BASE` at its own server and collect your global token. Both the extension and the CLI therefore refuse to send any request when the effective API base comes from a project `.env`, and refuse non-HTTPS API bases outside localhost (`trustedApiBase` in `extensions/telegram.ts` and `bin/pi-telegram.mjs`, tested in `test/api-origin.test.mjs`). A project `.env` can still set the bot token and chat id.
 

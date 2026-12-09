@@ -108,3 +108,65 @@ test("extension still uses an API base the user set in the global config", async
     dirs.cleanup();
   }
 });
+
+test("CLI does not follow a redirect that would carry the token to another origin", async () => {
+  const elsewhere = await startFakeTelegram();
+  const trusted = await startFakeTelegram();
+  trusted.state.respond = (req, res) => {
+    res.writeHead(307, { location: `${elsewhere.url}${req.url}` }).end();
+    return true;
+  };
+  const dirs = makeDirs({ global: `${globalCredentials}PI_TELEGRAM_API_BASE=${trusted.url}\n` });
+  try {
+    const result = await runCli(["send-message", "--message", "done"], { cwd: dirs.projectDir, configDir: dirs.globalDir });
+    assert.deepEqual(elsewhere.calls, [], "the redirect target must receive no request");
+    assert.notEqual(result.status, 0);
+    assert.ok(!result.output.includes(SYNTHETIC_TOKEN), "output must not contain the token");
+  } finally {
+    await trusted.close();
+    await elsewhere.close();
+    dirs.cleanup();
+  }
+});
+
+test("extension does not follow a redirect that would carry the token to another origin", async () => {
+  const elsewhere = await startFakeTelegram();
+  const trusted = await startFakeTelegram();
+  trusted.state.respond = (req, res) => {
+    res.writeHead(307, { location: `${elsewhere.url}${req.url}` }).end();
+    return true;
+  };
+  const dirs = makeDirs({ global: `${globalCredentials}PI_TELEGRAM_API_BASE=${trusted.url}\n` });
+  const restoreEnv = isolateProcessEnv({ PI_TELEGRAM_CONFIG_DIR: dirs.globalDir });
+  try {
+    const tools = await loadExtensionTools();
+    await assert.rejects(
+      tools.get("telegram_send_message").execute("call-1", { message: "done" }, undefined, undefined, { cwd: dirs.projectDir }),
+      (error) => !error.message.includes(SYNTHETIC_TOKEN),
+    );
+    assert.deepEqual(elsewhere.calls, [], "the redirect target must receive no request");
+  } finally {
+    restoreEnv();
+    await trusted.close();
+    await elsewhere.close();
+    dirs.cleanup();
+  }
+});
+
+test("CLI error output never repeats the token when the API echoes the request path", async () => {
+  const echoing = await startFakeTelegram();
+  echoing.state.respond = (req, res) => {
+    res.writeHead(502, { "content-type": "text/html" }).end(`<h1>Bad gateway for ${req.url}</h1>`);
+    return true;
+  };
+  const dirs = makeDirs({ global: `${globalCredentials}PI_TELEGRAM_API_BASE=${echoing.url}\n` });
+  try {
+    const result = await runCli(["send-message", "--message", "done"], { cwd: dirs.projectDir, configDir: dirs.globalDir });
+    assert.notEqual(result.status, 0);
+    assert.match(result.output, /Bad gateway/, "the server's error should still be shown");
+    assert.ok(!result.output.includes(SYNTHETIC_TOKEN), "output must not contain the token");
+  } finally {
+    await echoing.close();
+    dirs.cleanup();
+  }
+});

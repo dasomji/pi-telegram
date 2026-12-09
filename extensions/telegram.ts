@@ -389,6 +389,10 @@ function buildMultipartBody(
   return form;
 }
 
+function redactToken(text: string, token: string): string {
+  return token ? text.split(token).join("<bot-token>") : text;
+}
+
 async function callTelegramApi<TResult = TelegramMessageResult>(
   config: TelegramConfig,
   method: string,
@@ -401,9 +405,16 @@ async function callTelegramApi<TResult = TelegramMessageResult>(
     headers,
     body,
     signal,
+    // A redirect would carry the token in its path to wherever the server points.
+    redirect: "manual",
   });
 
-  const responseBody = await response.text();
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error(`Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base.`);
+  }
+
+  // A server may echo the request path, which contains the token, in its error text.
+  const responseBody = redactToken(await response.text(), config.botToken);
   let payload: TelegramApiResponse<TResult>;
   try {
     payload = JSON.parse(responseBody) as TelegramApiResponse<TResult>;
@@ -412,7 +423,7 @@ async function callTelegramApi<TResult = TelegramMessageResult>(
   }
 
   if (!response.ok || !payload.ok) {
-    const reason = payload.description || `HTTP ${response.status}`;
+    const reason = redactToken(payload.description ?? "", config.botToken) || `HTTP ${response.status}`;
     throw new Error(`Telegram API ${method} failed${payload.error_code ? ` (${payload.error_code})` : ""}: ${reason}`);
   }
 

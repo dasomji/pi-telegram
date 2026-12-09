@@ -58,8 +58,13 @@ function writeDotEnv(dir, content) {
  */
 export async function startFakeTelegram() {
   const calls = [];
-  const state = { updates: [] };
+  // `respond(req, res)` may answer a request itself (redirects, error pages) by returning true.
+  const state = { updates: [], respond: undefined };
   const server = createServer((req, res) => {
+    if (state.respond?.(req, res)) {
+      calls.push({ method: req.url.split("/").pop(), body: {} });
+      return;
+    }
     let raw = "";
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
