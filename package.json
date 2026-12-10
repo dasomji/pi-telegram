@@ -33,12 +33,15 @@
     "README.md",
     "LICENSE",
     ".env.example",
-    "scripts"
+    "scripts/link-cli.mjs"
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "postinstall": "node scripts/link-cli.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:fast": "node scripts/check.mjs fast",
+    "check:full": "node scripts/check.mjs full",
+    "hooks:install": "python3 scripts/install_hooks.py"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
@@ -46,13 +49,20 @@
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "latest",
-    "typescript": "latest",
-    "typebox": "latest"
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typebox": "latest",
+    "typescript": "latest"
   },
   "publishConfig": {
     "access": "public"
   },
   "bin": {
     "pi-telegram": "./bin/pi-telegram.mjs"
+  },
+  "kitchen": {
+    "tests": [
+      "test"
+    ]
   }
 }

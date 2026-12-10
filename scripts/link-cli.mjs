@@ -1,5 +1,13 @@
 #!/usr/bin/env node
-import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readlinkSync,
+  realpathSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,18 +34,25 @@ function targetBinDir() {
 }
 
 function isPiTelegramLinkTarget(target) {
-  return target.includes(`/node_modules/${PACKAGE_MARKER}/`) || target.includes(`\\node_modules\\${PACKAGE_MARKER.replace("/", "\\\\")}\\`);
+  return (
+    target.includes(`/node_modules/${PACKAGE_MARKER}/`) ||
+    target.includes(`\\node_modules\\${PACKAGE_MARKER.replace("/", "\\\\")}\\`)
+  );
 }
 
 function linkCli() {
   if (process.platform === "win32") {
-    warn("Skipping PATH shim on Windows. Use npm's generated .cmd shim or call the CLI with node.");
+    warn(
+      "Skipping PATH shim on Windows. Use npm's generated .cmd shim or call the CLI with node.",
+    );
     return;
   }
 
   const binDir = targetBinDir();
   if (!binDir) {
-    warn("Could not determine a home directory; skipping ~/.local/bin CLI shim.");
+    warn(
+      "Could not determine a home directory; skipping ~/.local/bin CLI shim.",
+    );
     return;
   }
 
@@ -48,7 +63,9 @@ function linkCli() {
   if (existsSync(destination)) {
     const stats = lstatSync(destination);
     if (!stats.isSymbolicLink()) {
-      warn(`Not overwriting existing non-symlink at ${destination}. CLI is still available at ${source}.`);
+      warn(
+        `Not overwriting existing non-symlink at ${destination}. CLI is still available at ${source}.`,
+      );
       return;
     }
 
@@ -65,8 +82,13 @@ function linkCli() {
       return;
     }
 
-    if (!isPiTelegramLinkTarget(currentTarget) && !isPiTelegramLinkTarget(resolvedTarget)) {
-      warn(`Not overwriting existing symlink at ${destination} -> ${currentTarget}. CLI is still available at ${source}.`);
+    if (
+      !isPiTelegramLinkTarget(currentTarget) &&
+      !isPiTelegramLinkTarget(resolvedTarget)
+    ) {
+      warn(
+        `Not overwriting existing symlink at ${destination} -> ${currentTarget}. CLI is still available at ${source}.`,
+      );
       return;
     }
 
@@ -80,5 +102,7 @@ function linkCli() {
 try {
   linkCli();
 } catch (error) {
-  warn(`Could not create CLI shim: ${error instanceof Error ? error.message : String(error)}`);
+  warn(
+    `Could not create CLI shim: ${error instanceof Error ? error.message : String(error)}`,
+  );
 }

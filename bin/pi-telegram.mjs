@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -21,13 +28,18 @@ function parseDotEnv(content) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
 
-    const match = trimmed.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    const match = trimmed.match(
+      /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
+    );
     if (!match) continue;
 
     const [, key, rawValue = ""] = match;
     let value = rawValue.trim();
 
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
       value = value.slice(1, -1);
     } else {
       const commentStart = value.search(/\s#/);
@@ -45,7 +57,10 @@ function projectDotEnvPath(cwd) {
 }
 
 function globalConfigDir() {
-  return process.env[GLOBAL_CONFIG_DIR_ENV]?.trim() || join(homedir(), ".pi", "agent", "pi-telegram");
+  return (
+    process.env[GLOBAL_CONFIG_DIR_ENV]?.trim() ||
+    join(homedir(), ".pi", "agent", "pi-telegram")
+  );
 }
 
 function globalDotEnvPath() {
@@ -58,7 +73,11 @@ function loadDotEnvFile(path) {
 }
 
 function withoutBlankValues(values) {
-  return Object.fromEntries(Object.entries(values).filter(([, value]) => String(value).trim().length > 0));
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([, value]) => String(value).trim().length > 0,
+    ),
+  );
 }
 
 function loadConfigLayers(cwd = process.cwd()) {
@@ -87,17 +106,28 @@ function firstConfigEntry(layers, ...names) {
 
 function resolveConfig(cwd = process.cwd()) {
   const layers = loadConfigLayers(cwd);
-  const apiBase = firstConfigEntry(layers, "PI_TELEGRAM_API_BASE", "TELEGRAM_API_BASE");
+  const apiBase = firstConfigEntry(
+    layers,
+    "PI_TELEGRAM_API_BASE",
+    "TELEGRAM_API_BASE",
+  );
   return {
-    botToken: firstConfigEntry(layers, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN")?.value ?? "",
-    chatId: firstConfigEntry(layers, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID")?.value,
+    botToken:
+      firstConfigEntry(layers, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN")
+        ?.value ?? "",
+    chatId: firstConfigEntry(layers, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID")
+      ?.value,
     apiBase: (apiBase?.value ?? DEFAULT_TELEGRAM_API_BASE).replace(/\/+$/, ""),
     apiBaseSource: apiBase?.source ?? "default",
   };
 }
 
 function isLoopbackHost(hostname) {
-  return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+  return (
+    hostname === "localhost" ||
+    hostname === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname)
+  );
 }
 
 // HTTPS, or plain HTTP only for a local Bot API server on a loopback address.
@@ -112,7 +142,8 @@ function apiBaseUrlProblem(apiBase) {
     return "Telegram API base must not contain credentials, a query or a fragment.";
   }
   if (url.protocol === "https:") return undefined;
-  if (url.protocol === "http:" && isLoopbackHost(url.hostname)) return undefined;
+  if (url.protocol === "http:" && isLoopbackHost(url.hostname))
+    return undefined;
   return "Telegram API base must use HTTPS (plain HTTP is only allowed for a local Bot API server on localhost). See https://github.com/dasomji/pi-telegram#upgrading-to-019";
 }
 
@@ -141,7 +172,9 @@ function writeDotEnvValues(path, updates) {
   const lines = existing ? existing.split(/\r?\n/) : [];
   const pending = new Map(Object.entries(updates));
   const next = lines.map((line) => {
-    const match = line.match(/^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$/);
+    const match = line.match(
+      /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$/,
+    );
     if (!match) return line;
 
     const [, prefix, key, separator] = match;
@@ -159,11 +192,14 @@ function writeDotEnvValues(path, updates) {
   // The creation mode does not restrict an existing file. Tighten it before
   // writing credentials so a previously public config cannot expose new values.
   if (existsSync(path)) chmodSync(path, 0o600);
-  writeFileSync(path, `${next.join("\n").replace(/\n*$/, "")}\n`, { mode: 0o600 });
+  writeFileSync(path, `${next.join("\n").replace(/\n*$/, "")}\n`, {
+    mode: 0o600,
+  });
 }
 
 function splitTelegramMessage(text, limit = TELEGRAM_MESSAGE_LIMIT) {
-  if (limit < 1) throw new Error("Telegram message split limit must be positive.");
+  if (limit < 1)
+    throw new Error("Telegram message split limit must be positive.");
 
   const normalized = text.replace(/\r\n/g, "\n").trim();
   if (!normalized) throw new Error("Telegram message text must not be empty.");
@@ -173,8 +209,13 @@ function splitTelegramMessage(text, limit = TELEGRAM_MESSAGE_LIMIT) {
 
   while (remaining.length > limit) {
     const window = remaining.slice(0, limit + 1);
-    const candidates = [window.lastIndexOf("\n\n"), window.lastIndexOf("\n"), window.lastIndexOf(" ")];
-    const breakAt = candidates.find((index) => index >= Math.floor(limit * 0.6)) ?? limit;
+    const candidates = [
+      window.lastIndexOf("\n\n"),
+      window.lastIndexOf("\n"),
+      window.lastIndexOf(" "),
+    ];
+    const breakAt =
+      candidates.find((index) => index >= Math.floor(limit * 0.6)) ?? limit;
 
     const chunk = remaining.slice(0, breakAt).trimEnd();
     chunks.push(chunk || remaining.slice(0, limit));
@@ -214,7 +255,15 @@ function parseArgs(argv) {
     const key = rawKey.replace(/-/g, "_");
     const inlineValue = eqIndex >= 0 ? arg.slice(eqIndex + 1) : undefined;
 
-    if (["disable-notification", "disable-content-type-detection", "silent", "json", "dry-run"].includes(rawKey)) {
+    if (
+      [
+        "disable-notification",
+        "disable-content-type-detection",
+        "silent",
+        "json",
+        "dry-run",
+      ].includes(rawKey)
+    ) {
       options[key] = parseBoolean(inlineValue, `--${rawKey}`);
       continue;
     }
@@ -239,15 +288,20 @@ function parseArgs(argv) {
 
 function stringOption(options, key) {
   const value = options[key];
-  if (value === undefined || value === true || value === false) return undefined;
+  if (value === undefined || value === true || value === false)
+    return undefined;
   return String(value);
 }
 
 function readTextInput(options, primaryKey, fallbackKey) {
-  const direct = stringOption(options, primaryKey) ?? (fallbackKey ? stringOption(options, fallbackKey) : undefined);
+  const direct =
+    stringOption(options, primaryKey) ??
+    (fallbackKey ? stringOption(options, fallbackKey) : undefined);
   if (direct !== undefined) return direct;
 
-  const file = stringOption(options, `${primaryKey}_file`) ?? (fallbackKey ? stringOption(options, `${fallbackKey}_file`) : undefined);
+  const file =
+    stringOption(options, `${primaryKey}_file`) ??
+    (fallbackKey ? stringOption(options, `${fallbackKey}_file`) : undefined);
   if (file) return readFileSync(resolve(process.cwd(), file), "utf8");
 
   return undefined;
@@ -255,17 +309,23 @@ function readTextInput(options, primaryKey, fallbackKey) {
 
 function validateChatAndParseMode(params, config) {
   if (!config.botToken) {
-    throw new Error("Telegram is not configured: set PI_TELEGRAM_BOT_TOKEN (or TELEGRAM_BOT_TOKEN) to your BotFather token.");
+    throw new Error(
+      "Telegram is not configured: set PI_TELEGRAM_BOT_TOKEN (or TELEGRAM_BOT_TOKEN) to your BotFather token.",
+    );
   }
 
   const chatId = params.chat_id?.trim() || config.chatId;
   if (!chatId) {
-    throw new Error("Telegram chat is not configured: set PI_TELEGRAM_CHAT_ID (or TELEGRAM_CHAT_ID), or pass --chat-id.");
+    throw new Error(
+      "Telegram chat is not configured: set PI_TELEGRAM_CHAT_ID (or TELEGRAM_CHAT_ID), or pass --chat-id.",
+    );
   }
 
   const parseMode = params.parse_mode?.trim();
   if (parseMode && !ALLOWED_PARSE_MODES.has(parseMode)) {
-    throw new Error(`Unsupported Telegram parse_mode '${parseMode}'. Use HTML, MarkdownV2, Markdown, or omit parse_mode for plain text.`);
+    throw new Error(
+      `Unsupported Telegram parse_mode '${parseMode}'. Use HTML, MarkdownV2, Markdown, or omit parse_mode for plain text.`,
+    );
   }
 
   return { chatId, parseMode };
@@ -273,7 +333,9 @@ function validateChatAndParseMode(params, config) {
 
 function validateTextParams(params, config) {
   if (params.message.length > MAX_REQUEST_TEXT_LENGTH) {
-    throw new Error(`Telegram message is too long (${params.message.length} chars). Keep it under ${MAX_REQUEST_TEXT_LENGTH} chars.`);
+    throw new Error(
+      `Telegram message is too long (${params.message.length} chars). Keep it under ${MAX_REQUEST_TEXT_LENGTH} chars.`,
+    );
   }
   return validateChatAndParseMode(params, config);
 }
@@ -282,7 +344,9 @@ function validateCaption(caption) {
   const trimmed = caption?.trim();
   if (!trimmed) return undefined;
   if (trimmed.length > TELEGRAM_CAPTION_LIMIT) {
-    throw new Error(`Telegram media caption is too long (${trimmed.length} chars). Keep it under ${TELEGRAM_CAPTION_LIMIT} chars.`);
+    throw new Error(
+      `Telegram media caption is too long (${trimmed.length} chars). Keep it under ${TELEGRAM_CAPTION_LIMIT} chars.`,
+    );
   }
   return trimmed;
 }
@@ -303,7 +367,8 @@ function resolveLocalSource(source, cwd) {
   if (!existsSync(resolved)) return undefined;
 
   const stats = statSync(resolved);
-  if (!stats.isFile()) throw new Error(`Telegram media source is not a file: ${source}`);
+  if (!stats.isFile())
+    throw new Error(`Telegram media source is not a file: ${source}`);
   return resolved;
 }
 
@@ -330,7 +395,8 @@ function mimeTypeForPath(path, kind) {
   if (lower.endsWith(".zip")) return "application/zip";
   if (lower.endsWith(".pdf")) return "application/pdf";
   if (lower.endsWith(".json")) return "application/json";
-  if (lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".md")) return "text/plain";
+  if (lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".md"))
+    return "text/plain";
   return "application/octet-stream";
 }
 
@@ -350,8 +416,14 @@ function buildMultipartBody(fields, media) {
   }
 
   const fileBytes = readFileSync(media.filePath);
-  const blob = new Blob([fileBytes], { type: mimeTypeForPath(media.filePath, media.kind) });
-  form.append(media.fieldName, blob, media.filename?.trim() || basename(media.filePath));
+  const blob = new Blob([fileBytes], {
+    type: mimeTypeForPath(media.filePath, media.kind),
+  });
+  form.append(
+    media.fieldName,
+    blob,
+    media.filename?.trim() || basename(media.filePath),
+  );
 
   return form;
 }
@@ -361,17 +433,25 @@ function redactToken(text, token) {
 }
 
 async function callTelegramApi(config, method, body) {
-  const headers = typeof body === "string" ? { "content-type": "application/json" } : undefined;
-  const response = await fetch(`${trustedApiBase(config)}/bot${config.botToken}/${method}`, {
-    method: "POST",
-    headers,
-    body,
-    // A redirect would carry the token in its path to wherever the server points.
-    redirect: "manual",
-  });
+  const headers =
+    typeof body === "string"
+      ? { "content-type": "application/json" }
+      : undefined;
+  const response = await fetch(
+    `${trustedApiBase(config)}/bot${config.botToken}/${method}`,
+    {
+      method: "POST",
+      headers,
+      body,
+      // A redirect would carry the token in its path to wherever the server points.
+      redirect: "manual",
+    },
+  );
 
   if (response.status >= 300 && response.status < 400) {
-    throw new Error(`Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base. See https://github.com/dasomji/pi-telegram#upgrading-to-019`);
+    throw new Error(
+      `Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base. See https://github.com/dasomji/pi-telegram#upgrading-to-019`,
+    );
   }
 
   // A server may echo the request path, which contains the token, in its error text.
@@ -380,12 +460,18 @@ async function callTelegramApi(config, method, body) {
   try {
     payload = JSON.parse(responseBody);
   } catch {
-    throw new Error(`Telegram API returned non-JSON response with HTTP ${response.status}: ${responseBody.slice(0, 300)}`);
+    throw new Error(
+      `Telegram API returned non-JSON response with HTTP ${response.status}: ${responseBody.slice(0, 300)}`,
+    );
   }
 
   if (!response.ok || !payload.ok) {
-    const reason = redactToken(payload.description ?? "", config.botToken) || `HTTP ${response.status}`;
-    throw new Error(`Telegram API ${method} failed${payload.error_code ? ` (${payload.error_code})` : ""}: ${reason}`);
+    const reason =
+      redactToken(payload.description ?? "", config.botToken) ||
+      `HTTP ${response.status}`;
+    throw new Error(
+      `Telegram API ${method} failed${payload.error_code ? ` (${payload.error_code})` : ""}: ${reason}`,
+    );
   }
 
   return payload;
@@ -424,13 +510,16 @@ async function sendTelegramMedia(config, method, params, options) {
   }
 
   if (method === "sendDocument") {
-    fields.disable_content_type_detection = params.disable_content_type_detection;
+    fields.disable_content_type_detection =
+      params.disable_content_type_detection;
   }
 
   if (localPath) {
     const stats = statSync(localPath);
     if (stats.size > options.maxBytes) {
-      throw new Error(`Telegram ${options.mediaField} file is too large (${stats.size} bytes). Limit is ${options.maxBytes} bytes.`);
+      throw new Error(
+        `Telegram ${options.mediaField} file is too large (${stats.size} bytes). Limit is ${options.maxBytes} bytes.`,
+      );
     }
 
     return callTelegramApi(
@@ -445,7 +534,11 @@ async function sendTelegramMedia(config, method, params, options) {
     );
   }
 
-  return callTelegramApi(config, method, buildJsonBody({ ...fields, [options.mediaField]: source }));
+  return callTelegramApi(
+    config,
+    method,
+    buildJsonBody({ ...fields, [options.mediaField]: source }),
+  );
 }
 
 function maybePrintJson(options, value) {
@@ -455,13 +548,22 @@ function maybePrintJson(options, value) {
 }
 
 function summarizeMessageResults(results) {
-  const ids = results.map((result) => result.result?.message_id).filter((id) => id !== undefined);
+  const ids = results
+    .map((result) => result.result?.message_id)
+    .filter((id) => id !== undefined);
   const chat = results[0]?.result?.chat;
   return {
     ok: true,
     chunks_sent: results.length,
     message_ids: ids,
-    chat: chat ? { id: chat.id, type: chat.type, title: chat.title, username: chat.username } : undefined,
+    chat: chat
+      ? {
+          id: chat.id,
+          type: chat.type,
+          title: chat.title,
+          username: chat.username,
+        }
+      : undefined,
   };
 }
 
@@ -471,56 +573,94 @@ function summarizeMediaResult(result, kind) {
     ok: true,
     kind,
     message_id: result.result?.message_id,
-    chat: chat ? { id: chat.id, type: chat.type, title: chat.title, username: chat.username } : undefined,
+    chat: chat
+      ? {
+          id: chat.id,
+          type: chat.type,
+          title: chat.title,
+          username: chat.username,
+        }
+      : undefined,
   };
 }
 
 async function commandSendMessage(options) {
   const message = readTextInput(options, "message", "text");
-  if (!message) throw new Error("send-message requires --message <text> or --message-file <path>.");
+  if (!message)
+    throw new Error(
+      "send-message requires --message <text> or --message-file <path>.",
+    );
 
   const params = {
     message,
     chat_id: stringOption(options, "chat_id"),
     parse_mode: stringOption(options, "parse_mode"),
-    disable_notification: Boolean(options.disable_notification || options.silent),
+    disable_notification: Boolean(
+      options.disable_notification || options.silent,
+    ),
   };
 
   const config = resolveConfig();
   const { chatId, parseMode } = validateTextParams(params, config);
   trustedApiBase(config);
-  const chunks = splitTelegramMessage(params.message, TELEGRAM_SAFE_CHUNK_LIMIT);
+  const chunks = splitTelegramMessage(
+    params.message,
+    TELEGRAM_SAFE_CHUNK_LIMIT,
+  );
 
   if (options.dry_run) {
-    const summary = { ok: true, dry_run: true, command: "send-message", chunks: chunks.length, chars: params.message.length, chat_configured: Boolean(chatId) };
+    const summary = {
+      ok: true,
+      dry_run: true,
+      command: "send-message",
+      chunks: chunks.length,
+      chars: params.message.length,
+      chat_configured: Boolean(chatId),
+    };
     maybePrintJson(options, summary);
-    if (!options.json) console.log(`Dry run: would send ${chunks.length} message chunk(s).`);
+    if (!options.json)
+      console.log(`Dry run: would send ${chunks.length} message chunk(s).`);
     return;
   }
 
   const results = [];
   for (const [index, chunk] of chunks.entries()) {
-    const text = chunks.length === 1 ? chunk : `(${index + 1}/${chunks.length})\n${chunk}`;
-    results.push(await sendTelegramChunk(config, text, {
-      chatId,
-      parseMode,
-      disableNotification: params.disable_notification,
-    }));
+    const text =
+      chunks.length === 1 ? chunk : `(${index + 1}/${chunks.length})\n${chunk}`;
+    results.push(
+      await sendTelegramChunk(config, text, {
+        chatId,
+        parseMode,
+        disableNotification: params.disable_notification,
+      }),
+    );
   }
 
   const summary = summarizeMessageResults(results);
   maybePrintJson(options, summary);
-  if (!options.json) console.log(`Sent ${results.length} Telegram message chunk(s).`);
+  if (!options.json)
+    console.log(`Sent ${results.length} Telegram message chunk(s).`);
 }
 
 async function commandSendMedia(command, options) {
-  const source = stringOption(options, "source") ?? stringOption(options, command === "send-file" ? "file" : command.replace("send-", ""));
+  const source =
+    stringOption(options, "source") ??
+    stringOption(
+      options,
+      command === "send-file" ? "file" : command.replace("send-", ""),
+    );
   if (!source) throw new Error(`${command} requires --source <path-or-url>.`);
 
   const durationText = stringOption(options, "duration");
-  const duration = durationText === undefined ? undefined : Number(durationText);
-  if (duration !== undefined && (!Number.isFinite(duration) || !Number.isInteger(duration) || duration < 0)) {
-    throw new Error("--duration must be a non-negative integer number of seconds.");
+  const duration =
+    durationText === undefined ? undefined : Number(durationText);
+  if (
+    duration !== undefined &&
+    (!Number.isFinite(duration) || !Number.isInteger(duration) || duration < 0)
+  ) {
+    throw new Error(
+      "--duration must be a non-negative integer number of seconds.",
+    );
   }
 
   const params = {
@@ -528,56 +668,96 @@ async function commandSendMedia(command, options) {
     caption: readTextInput(options, "caption"),
     chat_id: stringOption(options, "chat_id"),
     parse_mode: stringOption(options, "parse_mode"),
-    disable_notification: Boolean(options.disable_notification || options.silent),
+    disable_notification: Boolean(
+      options.disable_notification || options.silent,
+    ),
     filename: stringOption(options, "filename"),
-    disable_content_type_detection: Boolean(options.disable_content_type_detection),
+    disable_content_type_detection: Boolean(
+      options.disable_content_type_detection,
+    ),
     duration,
     performer: stringOption(options, "performer"),
     title: stringOption(options, "title"),
   };
 
   const mediaByCommand = {
-    "send-image": { method: "sendPhoto", mediaField: "photo", maxBytes: TELEGRAM_PHOTO_MAX_BYTES, kind: "image" },
-    "send-audio": { method: "sendAudio", mediaField: "audio", maxBytes: TELEGRAM_AUDIO_MAX_BYTES, kind: "audio" },
-    "send-file": { method: "sendDocument", mediaField: "document", maxBytes: TELEGRAM_DOCUMENT_MAX_BYTES, kind: "file" },
+    "send-image": {
+      method: "sendPhoto",
+      mediaField: "photo",
+      maxBytes: TELEGRAM_PHOTO_MAX_BYTES,
+      kind: "image",
+    },
+    "send-audio": {
+      method: "sendAudio",
+      mediaField: "audio",
+      maxBytes: TELEGRAM_AUDIO_MAX_BYTES,
+      kind: "audio",
+    },
+    "send-file": {
+      method: "sendDocument",
+      mediaField: "document",
+      maxBytes: TELEGRAM_DOCUMENT_MAX_BYTES,
+      kind: "file",
+    },
   };
   const media = mediaByCommand[command];
 
   const config = resolveConfig();
   validateChatAndParseMode(params, config);
   trustedApiBase(config);
-  const localPath = resolveLocalSource(normalizeSource(params.source), process.cwd());
+  const localPath = resolveLocalSource(
+    normalizeSource(params.source),
+    process.cwd(),
+  );
   if (localPath) {
     const stats = statSync(localPath);
     if (stats.size > media.maxBytes) {
-      throw new Error(`Telegram ${media.mediaField} file is too large (${stats.size} bytes). Limit is ${media.maxBytes} bytes.`);
+      throw new Error(
+        `Telegram ${media.mediaField} file is too large (${stats.size} bytes). Limit is ${media.maxBytes} bytes.`,
+      );
     }
   }
 
   if (options.dry_run) {
-    const summary = { ok: true, dry_run: true, command, source_type: localPath ? "local-file" : "remote-or-file-id", local_size_bytes: localPath ? statSync(localPath).size : undefined };
+    const summary = {
+      ok: true,
+      dry_run: true,
+      command,
+      source_type: localPath ? "local-file" : "remote-or-file-id",
+      local_size_bytes: localPath ? statSync(localPath).size : undefined,
+    };
     maybePrintJson(options, summary);
-    if (!options.json) console.log(`Dry run: would send Telegram ${media.kind}.`);
+    if (!options.json)
+      console.log(`Dry run: would send Telegram ${media.kind}.`);
     return;
   }
 
-  const result = await sendTelegramMedia(config, media.method, params, { mediaField: media.mediaField, maxBytes: media.maxBytes });
+  const result = await sendTelegramMedia(config, media.method, params, {
+    mediaField: media.mediaField,
+    maxBytes: media.maxBytes,
+  });
   const summary = summarizeMediaResult(result, media.kind);
   maybePrintJson(options, summary);
   if (!options.json) console.log(`Sent Telegram ${media.kind}.`);
 }
 
 function readBotTokenForSetup(options) {
-  const tokenFile = stringOption(options, "bot_token_file") ?? stringOption(options, "token_file");
-  if (tokenFile) return readFileSync(resolve(process.cwd(), tokenFile), "utf8").trim();
+  const tokenFile =
+    stringOption(options, "bot_token_file") ??
+    stringOption(options, "token_file");
+  if (tokenFile)
+    return readFileSync(resolve(process.cwd(), tokenFile), "utf8").trim();
 
   if (options.bot_token_stdin || options.token_stdin) {
     return readFileSync(0, "utf8").trim();
   }
 
-  const argvToken = stringOption(options, "bot_token") ?? stringOption(options, "token");
+  const argvToken =
+    stringOption(options, "bot_token") ?? stringOption(options, "token");
   if (argvToken) {
-    console.error("Warning: --bot-token exposes the token in shell history/process lists. Prefer --bot-token-file or --bot-token-stdin.");
+    console.error(
+      "Warning: --bot-token exposes the token in shell history/process lists. Prefer --bot-token-file or --bot-token-stdin.",
+    );
   }
   return argvToken;
 }
@@ -597,14 +777,24 @@ async function commandSetup(options) {
   }
 
   if (Object.keys(updates).length === 0) {
-    throw new Error("setup requires at least one of --bot-token-file, --bot-token-stdin, --chat-id, or --api-base. --bot-token is supported but not recommended.");
+    throw new Error(
+      "setup requires at least one of --bot-token-file, --bot-token-stdin, --chat-id, or --api-base. --bot-token is supported but not recommended.",
+    );
   }
 
   const path = globalDotEnvPath();
   if (options.dry_run) {
-    const summary = { ok: true, dry_run: true, config_path: path, keys: Object.keys(updates) };
+    const summary = {
+      ok: true,
+      dry_run: true,
+      config_path: path,
+      keys: Object.keys(updates),
+    };
     maybePrintJson(options, summary);
-    if (!options.json) console.log(`Dry run: would write ${Object.keys(updates).join(", ")} to ${path}.`);
+    if (!options.json)
+      console.log(
+        `Dry run: would write ${Object.keys(updates).join(", ")} to ${path}.`,
+      );
     return;
   }
 
@@ -615,7 +805,11 @@ async function commandSetup(options) {
 }
 
 function commandConfigPath(options) {
-  const summary = { ok: true, config_path: globalDotEnvPath(), exists: existsSync(globalDotEnvPath()) };
+  const summary = {
+    ok: true,
+    config_path: globalDotEnvPath(),
+    exists: existsSync(globalDotEnvPath()),
+  };
   maybePrintJson(options, summary);
   if (!options.json) console.log(globalDotEnvPath());
 }
@@ -661,13 +855,19 @@ async function main(argv) {
   const { positional, options } = parseArgs(argv);
   const command = positional[0];
 
-  if (!command || command === "help" || command === "--help" || command === "-h") {
+  if (
+    !command ||
+    command === "help" ||
+    command === "--help" ||
+    command === "-h"
+  ) {
     printHelp();
     return;
   }
 
   if (command === "send-message") return commandSendMessage(options);
-  if (["send-file", "send-image", "send-audio"].includes(command)) return commandSendMedia(command, options);
+  if (["send-file", "send-image", "send-audio"].includes(command))
+    return commandSendMedia(command, options);
   if (command === "setup") return commandSetup(options);
   if (command === "config-path") return commandConfigPath(options);
 

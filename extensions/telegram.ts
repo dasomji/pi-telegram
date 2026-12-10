@@ -1,5 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -95,13 +102,18 @@ function parseDotEnv(content: string): Record<string, string> {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
 
-    const match = trimmed.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    const match = trimmed.match(
+      /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/,
+    );
     if (!match) continue;
 
     const [, key, rawValue = ""] = match;
     let value = rawValue.trim();
 
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
       value = value.slice(1, -1);
     } else {
       const commentStart = value.search(/\s#/);
@@ -119,7 +131,10 @@ function projectDotEnvPath(cwd: string): string {
 }
 
 function globalConfigDir(): string {
-  return process.env[GLOBAL_CONFIG_DIR_ENV]?.trim() || join(homedir(), ".pi", "agent", "pi-telegram");
+  return (
+    process.env[GLOBAL_CONFIG_DIR_ENV]?.trim() ||
+    join(homedir(), ".pi", "agent", "pi-telegram")
+  );
 }
 
 function globalDotEnvPath(): string {
@@ -136,8 +151,12 @@ function loadProjectDotEnv(cwd?: string): Record<string, string> {
   return loadDotEnvFile(projectDotEnvPath(cwd));
 }
 
-function withoutBlankValues(values: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim().length > 0));
+function withoutBlankValues(
+  values: Record<string, string>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value.trim().length > 0),
+  );
 }
 
 type ConfigLayers = {
@@ -157,13 +176,18 @@ function formatDotEnvValue(value: string): string {
   return JSON.stringify(value);
 }
 
-function writeDotEnvValues(path: string, updates: Record<string, string>): void {
+function writeDotEnvValues(
+  path: string,
+  updates: Record<string, string>,
+): void {
   mkdirSync(dirname(path), { recursive: true });
   const existing = existsSync(path) ? readFileSync(path, "utf8") : "";
   const lines = existing ? existing.split(/\r?\n/) : [];
   const pending = new Map(Object.entries(updates));
   const next = lines.map((line) => {
-    const match = line.match(/^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$/);
+    const match = line.match(
+      /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$/,
+    );
     if (!match) return line;
 
     const [, prefix, key, separator] = match;
@@ -181,11 +205,16 @@ function writeDotEnvValues(path: string, updates: Record<string, string>): void 
   // The creation mode does not restrict an existing file. Tighten it before
   // writing credentials so a previously public config cannot expose new values.
   if (existsSync(path)) chmodSync(path, 0o600);
-  writeFileSync(path, `${next.join("\n").replace(/\n*$/, "")}\n`, { mode: 0o600 });
+  writeFileSync(path, `${next.join("\n").replace(/\n*$/, "")}\n`, {
+    mode: 0o600,
+  });
 }
 
 /** Precedence per name: environment, then project .env, then global .env; earlier names win over later ones. */
-function firstConfigEntry(layers: ConfigLayers, ...names: string[]): { value: string; source: ConfigSource } | undefined {
+function firstConfigEntry(
+  layers: ConfigLayers,
+  ...names: string[]
+): { value: string; source: ConfigSource } | undefined {
   for (const name of names) {
     const candidates: Array<[ConfigSource, string | undefined]> = [
       ["env", process.env[name]],
@@ -202,18 +231,29 @@ function firstConfigEntry(layers: ConfigLayers, ...names: string[]): { value: st
 
 function resolveConfig(cwd?: string): TelegramConfig {
   const layers = loadConfigLayers(cwd);
-  const apiBase = firstConfigEntry(layers, "PI_TELEGRAM_API_BASE", "TELEGRAM_API_BASE");
+  const apiBase = firstConfigEntry(
+    layers,
+    "PI_TELEGRAM_API_BASE",
+    "TELEGRAM_API_BASE",
+  );
 
   return {
-    botToken: firstConfigEntry(layers, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN")?.value ?? "",
-    chatId: firstConfigEntry(layers, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID")?.value,
+    botToken:
+      firstConfigEntry(layers, "PI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN")
+        ?.value ?? "",
+    chatId: firstConfigEntry(layers, "PI_TELEGRAM_CHAT_ID", "TELEGRAM_CHAT_ID")
+      ?.value,
     apiBase: (apiBase?.value ?? DEFAULT_TELEGRAM_API_BASE).replace(/\/+$/, ""),
     apiBaseSource: apiBase?.source ?? "default",
   };
 }
 
 function isLoopbackHost(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+  return (
+    hostname === "localhost" ||
+    hostname === "[::1]" ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname)
+  );
 }
 
 /**
@@ -231,7 +271,8 @@ function apiBaseUrlProblem(apiBase: string): string | undefined {
     return "Telegram API base must not contain credentials, a query or a fragment.";
   }
   if (url.protocol === "https:") return undefined;
-  if (url.protocol === "http:" && isLoopbackHost(url.hostname)) return undefined;
+  if (url.protocol === "http:" && isLoopbackHost(url.hostname))
+    return undefined;
   return "Telegram API base must use HTTPS (plain HTTP is only allowed for a local Bot API server on localhost). See https://github.com/dasomji/pi-telegram#upgrading-to-019";
 }
 
@@ -252,8 +293,12 @@ function trustedApiBase(config: TelegramConfig): string {
   return config.apiBase;
 }
 
-export function splitTelegramMessage(text: string, limit = TELEGRAM_MESSAGE_LIMIT): string[] {
-  if (limit < 1) throw new Error("Telegram message split limit must be positive.");
+export function splitTelegramMessage(
+  text: string,
+  limit = TELEGRAM_MESSAGE_LIMIT,
+): string[] {
+  if (limit < 1)
+    throw new Error("Telegram message split limit must be positive.");
 
   const normalized = text.replace(/\r\n/g, "\n").trim();
   if (!normalized) throw new Error("Telegram message text must not be empty.");
@@ -263,8 +308,13 @@ export function splitTelegramMessage(text: string, limit = TELEGRAM_MESSAGE_LIMI
 
   while (remaining.length > limit) {
     const window = remaining.slice(0, limit + 1);
-    const candidates = [window.lastIndexOf("\n\n"), window.lastIndexOf("\n"), window.lastIndexOf(" ")];
-    const breakAt = candidates.find((index) => index >= Math.floor(limit * 0.6)) ?? limit;
+    const candidates = [
+      window.lastIndexOf("\n\n"),
+      window.lastIndexOf("\n"),
+      window.lastIndexOf(" "),
+    ];
+    const breakAt =
+      candidates.find((index) => index >= Math.floor(limit * 0.6)) ?? limit;
 
     const chunk = remaining.slice(0, breakAt).trimEnd();
     chunks.push(chunk || remaining.slice(0, limit));
@@ -294,15 +344,22 @@ function validateChatAndParseMode(
 
   const parseMode = params.parse_mode?.trim();
   if (parseMode && !ALLOWED_PARSE_MODES.has(parseMode)) {
-    throw new Error(`Unsupported Telegram parse_mode '${parseMode}'. Use HTML, MarkdownV2, Markdown, or omit parse_mode for plain text.`);
+    throw new Error(
+      `Unsupported Telegram parse_mode '${parseMode}'. Use HTML, MarkdownV2, Markdown, or omit parse_mode for plain text.`,
+    );
   }
 
   return { chatId, parseMode };
 }
 
-function validateTextParams(params: TelegramSendParams, config: TelegramConfig): { chatId: string; parseMode?: string } {
+function validateTextParams(
+  params: TelegramSendParams,
+  config: TelegramConfig,
+): { chatId: string; parseMode?: string } {
   if (params.message.length > MAX_REQUEST_TEXT_LENGTH) {
-    throw new Error(`Telegram message is too long (${params.message.length} chars). Keep it under ${MAX_REQUEST_TEXT_LENGTH} chars.`);
+    throw new Error(
+      `Telegram message is too long (${params.message.length} chars). Keep it under ${MAX_REQUEST_TEXT_LENGTH} chars.`,
+    );
   }
 
   return validateChatAndParseMode(params, config);
@@ -312,7 +369,9 @@ function validateCaption(caption: string | undefined): string | undefined {
   const trimmed = caption?.trim();
   if (!trimmed) return undefined;
   if (trimmed.length > TELEGRAM_CAPTION_LIMIT) {
-    throw new Error(`Telegram media caption is too long (${trimmed.length} chars). Keep it under ${TELEGRAM_CAPTION_LIMIT} chars.`);
+    throw new Error(
+      `Telegram media caption is too long (${trimmed.length} chars). Keep it under ${TELEGRAM_CAPTION_LIMIT} chars.`,
+    );
   }
   return trimmed;
 }
@@ -333,11 +392,15 @@ function resolveLocalSource(source: string, cwd: string): string | undefined {
   if (!existsSync(resolved)) return undefined;
 
   const stats = statSync(resolved);
-  if (!stats.isFile()) throw new Error(`Telegram media source is not a file: ${source}`);
+  if (!stats.isFile())
+    throw new Error(`Telegram media source is not a file: ${source}`);
   return resolved;
 }
 
-function mimeTypeForPath(path: string, kind: "photo" | "audio" | "document"): string {
+function mimeTypeForPath(
+  path: string,
+  kind: "photo" | "audio" | "document",
+): string {
   const lower = path.toLowerCase();
 
   if (kind === "photo") {
@@ -364,7 +427,9 @@ function mimeTypeForPath(path: string, kind: "photo" | "audio" | "document"): st
   return "application/octet-stream";
 }
 
-function buildJsonBody(fields: Record<string, string | number | boolean | undefined>): string {
+function buildJsonBody(
+  fields: Record<string, string | number | boolean | undefined>,
+): string {
   const body: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) body[key] = value;
@@ -374,7 +439,12 @@ function buildJsonBody(fields: Record<string, string | number | boolean | undefi
 
 function buildMultipartBody(
   fields: Record<string, string | number | boolean | undefined>,
-  media: { fieldName: string; filePath: string; kind: "photo" | "audio" | "document"; filename?: string },
+  media: {
+    fieldName: string;
+    filePath: string;
+    kind: "photo" | "audio" | "document";
+    filename?: string;
+  },
 ): FormData {
   const form = new FormData();
 
@@ -383,8 +453,14 @@ function buildMultipartBody(
   }
 
   const fileBytes = readFileSync(media.filePath);
-  const blob = new Blob([fileBytes], { type: mimeTypeForPath(media.filePath, media.kind) });
-  form.append(media.fieldName, blob, media.filename?.trim() || basename(media.filePath));
+  const blob = new Blob([fileBytes], {
+    type: mimeTypeForPath(media.filePath, media.kind),
+  });
+  form.append(
+    media.fieldName,
+    blob,
+    media.filename?.trim() || basename(media.filePath),
+  );
 
   return form;
 }
@@ -399,18 +475,26 @@ async function callTelegramApi<TResult = TelegramMessageResult>(
   body: string | FormData,
   signal?: AbortSignal,
 ): Promise<TelegramApiResponse<TResult>> {
-  const headers = typeof body === "string" ? { "content-type": "application/json" } : undefined;
-  const response = await fetch(`${trustedApiBase(config)}/bot${config.botToken}/${method}`, {
-    method: "POST",
-    headers,
-    body,
-    signal,
-    // A redirect would carry the token in its path to wherever the server points.
-    redirect: "manual",
-  });
+  const headers =
+    typeof body === "string"
+      ? { "content-type": "application/json" }
+      : undefined;
+  const response = await fetch(
+    `${trustedApiBase(config)}/bot${config.botToken}/${method}`,
+    {
+      method: "POST",
+      headers,
+      body,
+      signal,
+      // A redirect would carry the token in its path to wherever the server points.
+      redirect: "manual",
+    },
+  );
 
   if (response.status >= 300 && response.status < 400) {
-    throw new Error(`Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base. See https://github.com/dasomji/pi-telegram#upgrading-to-019`);
+    throw new Error(
+      `Telegram API ${method} answered with a redirect (HTTP ${response.status}); not following it, so the bot token stays with the configured API base. See https://github.com/dasomji/pi-telegram#upgrading-to-019`,
+    );
   }
 
   // A server may echo the request path, which contains the token, in its error text.
@@ -419,12 +503,18 @@ async function callTelegramApi<TResult = TelegramMessageResult>(
   try {
     payload = JSON.parse(responseBody) as TelegramApiResponse<TResult>;
   } catch {
-    throw new Error(`Telegram API returned non-JSON response with HTTP ${response.status}: ${responseBody.slice(0, 300)}`);
+    throw new Error(
+      `Telegram API returned non-JSON response with HTTP ${response.status}: ${responseBody.slice(0, 300)}`,
+    );
   }
 
   if (!response.ok || !payload.ok) {
-    const reason = redactToken(payload.description ?? "", config.botToken) || `HTTP ${response.status}`;
-    throw new Error(`Telegram API ${method} failed${payload.error_code ? ` (${payload.error_code})` : ""}: ${reason}`);
+    const reason =
+      redactToken(payload.description ?? "", config.botToken) ||
+      `HTTP ${response.status}`;
+    throw new Error(
+      `Telegram API ${method} failed${payload.error_code ? ` (${payload.error_code})` : ""}: ${reason}`,
+    );
   }
 
   return payload;
@@ -433,7 +523,12 @@ async function callTelegramApi<TResult = TelegramMessageResult>(
 async function sendTelegramChunk(
   config: TelegramConfig,
   chunk: string,
-  options: { chatId: string; parseMode?: string; disableNotification?: boolean; signal?: AbortSignal },
+  options: {
+    chatId: string;
+    parseMode?: string;
+    disableNotification?: boolean;
+    signal?: AbortSignal;
+  },
 ): Promise<TelegramApiResponse> {
   return callTelegramApi(
     config,
@@ -453,13 +548,24 @@ async function getTelegramBot(config: TelegramConfig): Promise<TelegramUser> {
     throw new Error("Telegram bot token is missing.");
   }
 
-  const payload = await callTelegramApi<TelegramUser>(config, "getMe", buildJsonBody({}));
-  if (!payload.result) throw new Error("Telegram getMe returned no bot information.");
+  const payload = await callTelegramApi<TelegramUser>(
+    config,
+    "getMe",
+    buildJsonBody({}),
+  );
+  if (!payload.result)
+    throw new Error("Telegram getMe returned no bot information.");
   return payload.result;
 }
 
-async function getTelegramUpdates(config: TelegramConfig): Promise<TelegramUpdate[]> {
-  const payload = await callTelegramApi<TelegramUpdate[]>(config, "getUpdates", buildJsonBody({ timeout: 10 }));
+async function getTelegramUpdates(
+  config: TelegramConfig,
+): Promise<TelegramUpdate[]> {
+  const payload = await callTelegramApi<TelegramUpdate[]>(
+    config,
+    "getUpdates",
+    buildJsonBody({ timeout: 10 }),
+  );
   return payload.result ?? [];
 }
 
@@ -481,10 +587,17 @@ function isSetupCodeMessage(text: string | undefined, code: string): boolean {
  * necessarily the person running setup. Only a chat that sent this setup's
  * one-time code proves it belongs to them.
  */
-function chatWithSetupCode(updates: TelegramUpdate[], code: string): TelegramChat | undefined {
+function chatWithSetupCode(
+  updates: TelegramUpdate[],
+  code: string,
+): TelegramChat | undefined {
   for (const update of [...updates].sort((a, b) => b.update_id - a.update_id)) {
     for (const incoming of [update.message, update.channel_post]) {
-      if (incoming?.chat?.id !== undefined && isSetupCodeMessage(incoming.text, code)) return incoming.chat;
+      if (
+        incoming?.chat?.id !== undefined &&
+        isSetupCodeMessage(incoming.text, code)
+      )
+        return incoming.chat;
     }
   }
   return undefined;
@@ -496,7 +609,8 @@ function displayBotTarget(bot: TelegramUser): string {
 
 function displayChat(chat: TelegramChat): string {
   if (chat.username) return `@${chat.username}`;
-  const name = chat.title ?? [chat.first_name, chat.last_name].filter(Boolean).join(" ");
+  const name =
+    chat.title ?? [chat.first_name, chat.last_name].filter(Boolean).join(" ");
   return name || String(chat.id);
 }
 
@@ -504,7 +618,12 @@ async function sendTelegramMedia(
   config: TelegramConfig,
   method: "sendPhoto" | "sendAudio" | "sendDocument",
   params: TelegramMediaParams | TelegramAudioParams | TelegramFileParams,
-  options: { cwd: string; mediaField: "photo" | "audio" | "document"; maxBytes: number; signal?: AbortSignal },
+  options: {
+    cwd: string;
+    mediaField: "photo" | "audio" | "document";
+    maxBytes: number;
+    signal?: AbortSignal;
+  },
 ): Promise<TelegramApiResponse> {
   const { chatId, parseMode } = validateChatAndParseMode(params, config);
   const source = normalizeSource(params.source);
@@ -526,13 +645,17 @@ async function sendTelegramMedia(
   }
 
   if (method === "sendDocument") {
-    fields.disable_content_type_detection = (params as TelegramFileParams).disable_content_type_detection;
+    fields.disable_content_type_detection = (
+      params as TelegramFileParams
+    ).disable_content_type_detection;
   }
 
   if (localPath) {
     const stats = statSync(localPath);
     if (stats.size > options.maxBytes) {
-      throw new Error(`Telegram ${options.mediaField} file is too large (${stats.size} bytes). Limit is ${options.maxBytes} bytes.`);
+      throw new Error(
+        `Telegram ${options.mediaField} file is too large (${stats.size} bytes). Limit is ${options.maxBytes} bytes.`,
+      );
     }
 
     return callTelegramApi(
@@ -561,7 +684,8 @@ const telegramSendMessageTool = defineTool({
   label: "Telegram Notify",
   description:
     "Send a one-way text notification or report from Pi to the user's configured Telegram chat via a BotFather bot. Does not read Telegram replies.",
-  promptSnippet: "Send a one-way Telegram notification/report to the configured user chat.",
+  promptSnippet:
+    "Send a one-way Telegram notification/report to the configured user chat.",
   promptGuidelines: [
     "Use telegram_send_message when the user asks Pi to notify them, send a report, or send status updates via Telegram.",
     "Do not use telegram_send_message for clarification questions or two-way conversation; Telegram support is one-way from agent to user.",
@@ -569,7 +693,8 @@ const telegramSendMessageTool = defineTool({
   ],
   parameters: Type.Object({
     message: Type.String({
-      description: "Plain text message/report to send. Long text is split into Telegram-sized chunks automatically.",
+      description:
+        "Plain text message/report to send. Long text is split into Telegram-sized chunks automatically.",
       minLength: 1,
       maxLength: MAX_REQUEST_TEXT_LENGTH,
     }),
@@ -581,22 +706,32 @@ const telegramSendMessageTool = defineTool({
     ),
     parse_mode: Type.Optional(
       Type.String({
-        description: "Optional Telegram parse mode: HTML, MarkdownV2, or Markdown. Omit for safest plain text delivery.",
+        description:
+          "Optional Telegram parse mode: HTML, MarkdownV2, or Markdown. Omit for safest plain text delivery.",
       }),
     ),
     disable_notification: Type.Optional(
-      Type.Boolean({ description: "If true, Telegram sends the message silently without notification sound." }),
+      Type.Boolean({
+        description:
+          "If true, Telegram sends the message silently without notification sound.",
+      }),
     ),
   }),
 
   async execute(_toolCallId, params, signal, _onUpdate, ctx) {
     const config = resolveConfig(ctx.cwd);
     const { chatId, parseMode } = validateTextParams(params, config);
-    const chunks = splitTelegramMessage(params.message, TELEGRAM_SAFE_CHUNK_LIMIT);
+    const chunks = splitTelegramMessage(
+      params.message,
+      TELEGRAM_SAFE_CHUNK_LIMIT,
+    );
     const messageIds: Array<number | undefined> = [];
 
     for (const [index, chunk] of chunks.entries()) {
-      const text = chunks.length === 1 ? chunk : `(${index + 1}/${chunks.length})\n${chunk}`;
+      const text =
+        chunks.length === 1
+          ? chunk
+          : `(${index + 1}/${chunks.length})\n${chunk}`;
       const payload = await sendTelegramChunk(config, text, {
         chatId,
         parseMode,
@@ -633,13 +768,33 @@ const telegramSendImageTool = defineTool({
   ],
   parameters: Type.Object({
     source: Type.String({
-      description: "Local image path relative to Pi's current working directory, absolute image path, HTTP(S) URL, or Telegram file_id.",
+      description:
+        "Local image path relative to Pi's current working directory, absolute image path, HTTP(S) URL, or Telegram file_id.",
       minLength: 1,
     }),
-    caption: Type.Optional(Type.String({ description: "Optional image caption, max 1024 characters.", maxLength: TELEGRAM_CAPTION_LIMIT })),
-    chat_id: Type.Optional(Type.String({ description: "Optional Telegram chat id or @channelusername. Defaults to configured chat id." })),
-    parse_mode: Type.Optional(Type.String({ description: "Optional caption parse mode: HTML, MarkdownV2, or Markdown. Omit for plain text." })),
-    disable_notification: Type.Optional(Type.Boolean({ description: "If true, Telegram sends the image silently." })),
+    caption: Type.Optional(
+      Type.String({
+        description: "Optional image caption, max 1024 characters.",
+        maxLength: TELEGRAM_CAPTION_LIMIT,
+      }),
+    ),
+    chat_id: Type.Optional(
+      Type.String({
+        description:
+          "Optional Telegram chat id or @channelusername. Defaults to configured chat id.",
+      }),
+    ),
+    parse_mode: Type.Optional(
+      Type.String({
+        description:
+          "Optional caption parse mode: HTML, MarkdownV2, or Markdown. Omit for plain text.",
+      }),
+    ),
+    disable_notification: Type.Optional(
+      Type.Boolean({
+        description: "If true, Telegram sends the image silently.",
+      }),
+    ),
   }),
 
   async execute(_toolCallId, params, signal, _onUpdate, ctx) {
@@ -652,7 +807,12 @@ const telegramSendImageTool = defineTool({
     });
 
     return {
-      content: [{ type: "text", text: `Sent Telegram image to ${payload.result?.chat?.id ?? params.chat_id ?? "configured chat"}.` }],
+      content: [
+        {
+          type: "text",
+          text: `Sent Telegram image to ${payload.result?.chat?.id ?? params.chat_id ?? "configured chat"}.`,
+        },
+      ],
       details: {
         chatId: payload.result?.chat?.id ?? params.chat_id,
         messageId: payload.result?.message_id,
@@ -668,7 +828,8 @@ const telegramSendFileTool = defineTool({
   label: "Telegram File",
   description:
     "Send a one-way general file/document to the user's configured Telegram chat. Useful for APKs, app bundles, logs, reports, ZIPs, PDFs, and other build artifacts. Does not read Telegram replies.",
-  promptSnippet: "Send a general file/document to the configured Telegram chat.",
+  promptSnippet:
+    "Send a general file/document to the configured Telegram chat.",
   promptGuidelines: [
     "Use telegram_send_file when the user asks Pi to send an APK, Android app bundle, log file, report, ZIP/PDF, or other build artifact via Telegram.",
     "Before using telegram_send_file with a local file, make sure the file exists and is the intended artifact; do not send unrelated private files.",
@@ -682,13 +843,39 @@ const telegramSendFileTool = defineTool({
         "Local file path relative to Pi's current working directory, absolute file path, HTTP(S) URL, or Telegram file_id. Local files are uploaded as documents.",
       minLength: 1,
     }),
-    caption: Type.Optional(Type.String({ description: "Optional file caption, max 1024 characters.", maxLength: TELEGRAM_CAPTION_LIMIT })),
-    filename: Type.Optional(Type.String({ description: "Optional display filename for local file uploads." })),
-    chat_id: Type.Optional(Type.String({ description: "Optional Telegram chat id or @channelusername. Defaults to configured chat id." })),
-    parse_mode: Type.Optional(Type.String({ description: "Optional caption parse mode: HTML, MarkdownV2, or Markdown. Omit for plain text." })),
-    disable_notification: Type.Optional(Type.Boolean({ description: "If true, Telegram sends the file silently." })),
+    caption: Type.Optional(
+      Type.String({
+        description: "Optional file caption, max 1024 characters.",
+        maxLength: TELEGRAM_CAPTION_LIMIT,
+      }),
+    ),
+    filename: Type.Optional(
+      Type.String({
+        description: "Optional display filename for local file uploads.",
+      }),
+    ),
+    chat_id: Type.Optional(
+      Type.String({
+        description:
+          "Optional Telegram chat id or @channelusername. Defaults to configured chat id.",
+      }),
+    ),
+    parse_mode: Type.Optional(
+      Type.String({
+        description:
+          "Optional caption parse mode: HTML, MarkdownV2, or Markdown. Omit for plain text.",
+      }),
+    ),
+    disable_notification: Type.Optional(
+      Type.Boolean({
+        description: "If true, Telegram sends the file silently.",
+      }),
+    ),
     disable_content_type_detection: Type.Optional(
-      Type.Boolean({ description: "If true, disables Telegram's server-side content type detection for uploaded files." }),
+      Type.Boolean({
+        description:
+          "If true, disables Telegram's server-side content type detection for uploaded files.",
+      }),
     ),
   }),
 
@@ -702,14 +889,21 @@ const telegramSendFileTool = defineTool({
     });
 
     return {
-      content: [{ type: "text", text: `Sent Telegram file to ${payload.result?.chat?.id ?? params.chat_id ?? "configured chat"}.` }],
+      content: [
+        {
+          type: "text",
+          text: `Sent Telegram file to ${payload.result?.chat?.id ?? params.chat_id ?? "configured chat"}.`,
+        },
+      ],
       details: {
         chatId: payload.result?.chat?.id ?? params.chat_id,
         messageId: payload.result?.message_id,
         source: params.source,
         caption: params.caption,
         filename: params.filename,
-        disableContentTypeDetection: Boolean(params.disable_content_type_detection),
+        disableContentTypeDetection: Boolean(
+          params.disable_content_type_detection,
+        ),
       },
     };
   },
@@ -728,16 +922,46 @@ const telegramSendAudioTool = defineTool({
   ],
   parameters: Type.Object({
     source: Type.String({
-      description: "Local audio path relative to Pi's current working directory, absolute audio path, HTTP(S) URL, or Telegram file_id.",
+      description:
+        "Local audio path relative to Pi's current working directory, absolute audio path, HTTP(S) URL, or Telegram file_id.",
       minLength: 1,
     }),
-    caption: Type.Optional(Type.String({ description: "Optional audio caption, max 1024 characters.", maxLength: TELEGRAM_CAPTION_LIMIT })),
-    title: Type.Optional(Type.String({ description: "Optional track title shown by Telegram clients." })),
-    performer: Type.Optional(Type.String({ description: "Optional performer/artist shown by Telegram clients." })),
-    duration: Type.Optional(Type.Number({ description: "Optional audio duration in seconds." })),
-    chat_id: Type.Optional(Type.String({ description: "Optional Telegram chat id or @channelusername. Defaults to configured chat id." })),
-    parse_mode: Type.Optional(Type.String({ description: "Optional caption parse mode: HTML, MarkdownV2, or Markdown. Omit for plain text." })),
-    disable_notification: Type.Optional(Type.Boolean({ description: "If true, Telegram sends the audio silently." })),
+    caption: Type.Optional(
+      Type.String({
+        description: "Optional audio caption, max 1024 characters.",
+        maxLength: TELEGRAM_CAPTION_LIMIT,
+      }),
+    ),
+    title: Type.Optional(
+      Type.String({
+        description: "Optional track title shown by Telegram clients.",
+      }),
+    ),
+    performer: Type.Optional(
+      Type.String({
+        description: "Optional performer/artist shown by Telegram clients.",
+      }),
+    ),
+    duration: Type.Optional(
+      Type.Number({ description: "Optional audio duration in seconds." }),
+    ),
+    chat_id: Type.Optional(
+      Type.String({
+        description:
+          "Optional Telegram chat id or @channelusername. Defaults to configured chat id.",
+      }),
+    ),
+    parse_mode: Type.Optional(
+      Type.String({
+        description:
+          "Optional caption parse mode: HTML, MarkdownV2, or Markdown. Omit for plain text.",
+      }),
+    ),
+    disable_notification: Type.Optional(
+      Type.Boolean({
+        description: "If true, Telegram sends the audio silently.",
+      }),
+    ),
   }),
 
   async execute(_toolCallId, params, signal, _onUpdate, ctx) {
@@ -750,7 +974,12 @@ const telegramSendAudioTool = defineTool({
     });
 
     return {
-      content: [{ type: "text", text: `Sent Telegram audio to ${payload.result?.chat?.id ?? params.chat_id ?? "configured chat"}.` }],
+      content: [
+        {
+          type: "text",
+          text: `Sent Telegram audio to ${payload.result?.chat?.id ?? params.chat_id ?? "configured chat"}.`,
+        },
+      ],
       details: {
         chatId: payload.result?.chat?.id ?? params.chat_id,
         messageId: payload.result?.message_id,
@@ -771,17 +1000,25 @@ export default function piTelegramExtension(pi: ExtensionAPI) {
   pi.registerTool(telegramSendAudioTool);
 
   pi.registerCommand("setup-telegram-token", {
-    description: "Configure Telegram BotFather token and chat id in a global Pi Telegram .env file without sending the token to the LLM.",
+    description:
+      "Configure Telegram BotFather token and chat id in a global Pi Telegram .env file without sending the token to the LLM.",
     handler: async (_args, ctx) => {
       if (!ctx.hasUI) {
-        throw new Error("/setup-telegram-token requires interactive UI so the token is not sent through the LLM chat.");
+        throw new Error(
+          "/setup-telegram-token requires interactive UI so the token is not sent through the LLM chat.",
+        );
       }
 
       const existingConfig = resolveConfig(ctx.cwd);
       const tokenPrompt = existingConfig.botToken
         ? "Telegram bot token (leave blank to keep the existing .env token):"
         : "Telegram bot token from BotFather:";
-      const enteredToken = await ctx.ui.input(tokenPrompt, existingConfig.botToken ? "leave blank to keep existing" : "123456:ABC...");
+      const enteredToken = await ctx.ui.input(
+        tokenPrompt,
+        existingConfig.botToken
+          ? "leave blank to keep existing"
+          : "123456:ABC...",
+      );
       if (enteredToken === undefined) {
         ctx.ui.notify("Telegram setup cancelled.", "warning");
         return;
@@ -789,9 +1026,14 @@ export default function piTelegramExtension(pi: ExtensionAPI) {
 
       const enteredTokenTrimmed = enteredToken.trim();
       const botToken = enteredTokenTrimmed || existingConfig.botToken;
-      const tokenChanged = Boolean(enteredTokenTrimmed) && enteredTokenTrimmed !== existingConfig.botToken;
+      const tokenChanged =
+        Boolean(enteredTokenTrimmed) &&
+        enteredTokenTrimmed !== existingConfig.botToken;
       if (!botToken) {
-        ctx.ui.notify("Telegram setup cancelled: no bot token provided.", "warning");
+        ctx.ui.notify(
+          "Telegram setup cancelled: no bot token provided.",
+          "warning",
+        );
         return;
       }
 
@@ -805,18 +1047,28 @@ export default function piTelegramExtension(pi: ExtensionAPI) {
       const configPath = globalDotEnvPath();
       writeDotEnvValues(
         configPath,
-        tokenChanged ? { PI_TELEGRAM_BOT_TOKEN: botToken, PI_TELEGRAM_CHAT_ID: "" } : { PI_TELEGRAM_BOT_TOKEN: botToken },
+        tokenChanged
+          ? { PI_TELEGRAM_BOT_TOKEN: botToken, PI_TELEGRAM_CHAT_ID: "" }
+          : { PI_TELEGRAM_BOT_TOKEN: botToken },
       );
-      ctx.ui.notify(`Saved Telegram bot token for ${botTarget} to ${configPath}.`, "info");
+      ctx.ui.notify(
+        `Saved Telegram bot token for ${botTarget} to ${configPath}.`,
+        "info",
+      );
 
       const setupCode = newSetupCode();
-      const deepLink = bot.username ? ` (or open https://t.me/${bot.username}?start=${setupCode})` : "";
+      const deepLink = bot.username
+        ? ` (or open https://t.me/${bot.username}?start=${setupCode})`
+        : "";
       const confirmation = await ctx.ui.input(
         `Send /start ${setupCode} to ${botTarget}${deepLink}, then press Enter here:`,
         "press Enter after sending the code to the bot",
       );
       if (confirmation === undefined) {
-        ctx.ui.notify("Telegram token saved; chat id discovery skipped.", "warning");
+        ctx.ui.notify(
+          "Telegram token saved; chat id discovery skipped.",
+          "warning",
+        );
         return;
       }
 
@@ -832,10 +1084,20 @@ export default function piTelegramExtension(pi: ExtensionAPI) {
 
       const chatId = String(chat.id);
       const finalConfig: TelegramConfig = { ...configWithToken, chatId };
-      writeDotEnvValues(configPath, { PI_TELEGRAM_BOT_TOKEN: botToken, PI_TELEGRAM_CHAT_ID: chatId });
+      writeDotEnvValues(configPath, {
+        PI_TELEGRAM_BOT_TOKEN: botToken,
+        PI_TELEGRAM_CHAT_ID: chatId,
+      });
 
-      await sendTelegramChunk(finalConfig, "Pi Telegram setup complete. One-way notifications are working.", { chatId });
-      ctx.ui.notify(`Saved Telegram chat ${displayChat(chat)} (id ${chatId}) to ${configPath} and sent a setup confirmation.`, "info");
+      await sendTelegramChunk(
+        finalConfig,
+        "Pi Telegram setup complete. One-way notifications are working.",
+        { chatId },
+      );
+      ctx.ui.notify(
+        `Saved Telegram chat ${displayChat(chat)} (id ${chatId}) to ${configPath} and sent a setup confirmation.`,
+        "info",
+      );
     },
   });
 }
