@@ -26,7 +26,9 @@ export function isolatedEnv(overrides = {}) {
 
 /** Applies isolatedEnv to this process (for in-process extension tests) and returns a restore function. */
 export function isolateProcessEnv(overrides = {}) {
-  const saved = Object.fromEntries(CONFIG_ENV_NAMES.map((name) => [name, process.env[name]]));
+  const saved = Object.fromEntries(
+    CONFIG_ENV_NAMES.map((name) => [name, process.env[name]]),
+  );
   for (const name of CONFIG_ENV_NAMES) delete process.env[name];
   Object.assign(process.env, overrides);
   return () => {
@@ -44,7 +46,12 @@ export function makeDirs({ global = "", project = "" } = {}) {
   const projectDir = join(root, "project");
   writeDotEnv(globalDir, global);
   writeDotEnv(projectDir, project);
-  return { root, globalDir, projectDir, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return {
+    root,
+    globalDir,
+    projectDir,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
 }
 
 function writeDotEnv(dir, content) {
@@ -77,9 +84,19 @@ export async function startFakeTelegram() {
       }
       calls.push({ method, body });
       let result;
-      if (method === "getMe") result = { id: 42, is_bot: true, first_name: "Test Bot", username: "test_bot" };
+      if (method === "getMe")
+        result = {
+          id: 42,
+          is_bot: true,
+          first_name: "Test Bot",
+          username: "test_bot",
+        };
       else if (method === "getUpdates") result = state.updates;
-      else result = { message_id: calls.length, chat: { id: body.chat_id, type: "private" } };
+      else
+        result = {
+          message_id: calls.length,
+          chat: { id: body.chat_id, type: "private" },
+        };
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ ok: true, result }));
     });

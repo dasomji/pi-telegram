@@ -9,7 +9,5 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "include": [
-    "extensions/**/*.ts"
-  ]
+  "include": ["extensions/**/*.ts"]
 }
