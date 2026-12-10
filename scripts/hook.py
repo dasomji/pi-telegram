@@ -42,8 +42,8 @@ def snapshot():
         with tarfile.open(archive) as source:
             source.extractall(target, filter="data")
         archive.unlink()
-        # Shared clone retains reference history; index/worktree operations
-        # are read-only here. Override inherited Git paths in nested Git processes.
+        # The shared clone retains history and has its own index/worktree.
+        # Source-repository operations are read-only; inherited Git paths are cleared.
         subprocess.run(["git", "add", "-A"], cwd=target, check=True, env=env)
         (target / "node_modules").symlink_to(root / "node_modules", target_is_directory=True)
         result = subprocess.run(["npm", "run", "--silent", "check:fast"], cwd=target, env=env)
